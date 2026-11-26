@@ -5,10 +5,13 @@ namespace DomainEngine\Library\Domain\Value;
 
 use DomainEngine\Library\Domain\Value;
 
+/**
+ * Ordering (gt, lt, gte, lte) is byte-wise, like strcmp(): "10" < "9", also for numeric-looking strings.
+ */
 abstract readonly class StringValue implements Value
 {
     protected function __construct(
-        public string $value
+        public string $value,
     ) {
     }
 
@@ -24,22 +27,30 @@ abstract readonly class StringValue implements Value
 
     public function gt(StringValue $other): bool
     {
-        return $this->value > $other->value;
+        $this->assertComparableWith($other);
+
+        return strcmp($this->value, $other->value) > 0;
     }
 
     public function lt(StringValue $other): bool
     {
-        return $this->value < $other->value;
+        $this->assertComparableWith($other);
+
+        return strcmp($this->value, $other->value) < 0;
     }
 
     public function gte(StringValue $other): bool
     {
-        return $this->value >= $other->value;
+        $this->assertComparableWith($other);
+
+        return strcmp($this->value, $other->value) >= 0;
     }
 
     public function lte(StringValue $other): bool
     {
-        return $this->value <= $other->value;
+        $this->assertComparableWith($other);
+
+        return strcmp($this->value, $other->value) <= 0;
     }
 
     public function isEmpty(): bool
@@ -60,5 +71,15 @@ abstract readonly class StringValue implements Value
     public function endsWith(string $suffix): bool
     {
         return str_ends_with($this->value, $suffix);
+    }
+
+    /**
+     * Ordering is defined between values of the same type only.
+     */
+    private function assertComparableWith(StringValue $other): void
+    {
+        if ($this::class !== $other::class) {
+            throw IncomparableValues::of($this, $other);
+        }
     }
 }

@@ -1,0 +1,14 @@
+<?php
+declare(strict_types=1);
+
+namespace DomainEngine\Library\Tests\Workflow\Process\Fixture;
+
+use DomainEngine\Library\Application\Command;
+
+final readonly class CancelOrder implements Command
+{
+    public function __construct(
+        public string $orderId,
+    ) {
+    }
+}

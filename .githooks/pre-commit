@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Pre-commit hook: the fast checks of CI, on what is being committed. Install it once per clone with `composer hooks`
+# (git config core.hooksPath .githooks); skip it for one commit with `git commit --no-verify`.
+#
+#   staged PHP files  syntax (php -l), code style (PHP-CS-Fixer), conventions (spec/tools/check-conventions.php)
+#   whole project     PHPStan, PHPUnit
+#   staged Markdown   links of docs/ and spec/
+#
+# It checks the staged files as they are in the working tree. PHPUnit needs the dom, mbstring and xmlwriter extensions;
+# without them, it runs in Docker (php:8.2-cli). MySQL, PostgreSQL, the mutation check and the runtime smoke test run
+# in CI only.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+php_files=()
+markdown=0
+for file in "${staged[@]}"; do
+    case "$file" in
+        vendor/*) ;;
+        *.php) php_files+=("$file") ;;
+        *.md) markdown=1 ;;
+    esac
+done
+composer_json=0
+printf '%s\n' "${staged[@]}" | grep -qx 'composer.json' && composer_json=1
+
+if [ ${#php_files[@]} -eq 0 ] && [ "$markdown" -eq 0 ] && [ "$composer_json" -eq 0 ]; then
+    exit 0
+fi
+
+if [ ! -x vendor/bin/phpunit ]; then
+    echo "pre-commit: vendor/ is missing — run composer install first" >&2
+    exit 1
+fi
+
+step() { printf '\033[1m▸ %s\033[0m\n' "$1"; }
+fail() { printf '\033[31m✗ %s\033[0m\n  fix it, or commit with --no-verify to skip the hook\n' "$1" >&2; exit 1; }
+
+phpunit() {
+    if php -r 'exit(extension_loaded("dom") && extension_loaded("mbstring") && extension_loaded("xmlwriter") ? 0 : 1);'; then
+        php vendor/bin/phpunit "$@"
+        return
+    fi
+    if command -v docker >/dev/null 2>&1; then
+        docker run --rm -u "$(id -u):$(id -g)" -v "$root":/app -w /app php:8.2-cli php vendor/bin/phpunit "$@"
+        return
+    fi
+    echo "PHPUnit needs the dom, mbstring and xmlwriter extensions, or Docker" >&2
+    return 1
+}
+
+if [ "$composer_json" -eq 1 ] && command -v docker >/dev/null 2>&1; then
+    step "composer.json is valid"
+    docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer -v "$root":/app -w /app composer:2 \
+        validate --strict --no-check-lock --quiet || fail "composer validate --strict"
+fi
+
+if [ ${#php_files[@]} -gt 0 ]; then
+    step "PHP syntax of ${#php_files[@]} staged file(s)"
+    for file in "${php_files[@]}"; do
+        php -l "$file" >/dev/null || fail "php -l $file"
+    done
+
+    step "code style"
+    vendor/bin/php-cs-fixer check --config=.php-cs-fixer.dist.php --path-mode=intersection --diff --show-progress=none \
+        -- "${php_files[@]}" 2>/dev/null || fail "code style — run: composer cs:fix (or vendor/bin/php-cs-fixer fix)"
+
+    step "conventions"
+    php spec/tools/check-conventions.php "${php_files[@]}" || fail "conventions of spec/README.md"
+
+    step "PHPStan"
+    vendor/bin/phpstan analyse --no-progress --memory-limit=1G --error-format=table || fail "PHPStan"
+
+    step "PHPUnit"
+    phpunit --no-progress || fail "PHPUnit"
+fi
+
+if [ "$markdown" -eq 1 ]; then
+    step "documentation links"
+    python3 spec/tools/check-docs.py >/dev/null || { python3 spec/tools/check-docs.py | grep -v '^repeated'; fail "broken links"; }
+fi
+
+printf '\033[32m✓ pre-commit checks passed\033[0m\n'

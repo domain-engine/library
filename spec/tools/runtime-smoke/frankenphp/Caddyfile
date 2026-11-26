@@ -1,0 +1,14 @@
+{
+	auto_https off
+	frankenphp {
+		worker {
+			file /smoke/frankenphp/public/index.php
+			num 1
+		}
+	}
+}
+
+:8080 {
+	root * /smoke/frankenphp/public
+	php_server
+}

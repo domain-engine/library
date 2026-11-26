@@ -7,3 +7,6 @@
 /.env.*.local
 /var/
 /.idea/
+/.phpunit.cache/
+/phpstan.neon
+/.php-cs-fixer.cache

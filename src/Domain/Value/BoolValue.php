@@ -8,7 +8,7 @@ use DomainEngine\Library\Domain\Value;
 abstract readonly class BoolValue implements Value
 {
     protected function __construct(
-        public bool $value
+        public bool $value,
     ) {
     }
 

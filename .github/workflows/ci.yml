@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Code style, conventions, PHPStan, docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - run: composer validate --strict --no-check-lock
+
+      - run: composer install --no-interaction --no-progress
+
+      - run: composer audit
+
+      - name: Code style
+        run: vendor/bin/php-cs-fixer check --diff --show-progress=none
+
+      - name: Conventions of spec/README.md
+        run: php spec/tools/check-conventions.php
+
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Documentation links
+        run: python3 spec/tools/check-docs.py
+
+  tests:
+    name: Tests on PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - run: composer install --no-interaction --no-progress
+
+      - name: Syntax of every file
+        run: find src tests spec/tools -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - run: vendor/bin/phpunit
+
+  databases:
+    name: PdoProcessStore on MySQL and PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ptest"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      PROCESS_STORE_MYSQL_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=test;charset=utf8mb4'
+      PROCESS_STORE_MYSQL_USER: root
+      PROCESS_STORE_MYSQL_PASSWORD: test
+      PROCESS_STORE_PGSQL_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=test'
+      PROCESS_STORE_PGSQL_USER: postgres
+      PROCESS_STORE_PGSQL_PASSWORD: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_pgsql
+          coverage: none
+
+      - run: composer install --no-interaction --no-progress
+
+      - run: vendor/bin/phpunit --filter 'PdoProcessStoreTest'
+
+  mutation:
+    name: Mutation check (every rule is tested)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - run: composer install --no-interaction --no-progress
+
+      - run: docker pull -q php:8.2-cli
+
+      - run: python3 spec/tools/mutation-check.py
+
+  runtimes:
+    name: Smoke test under RoadRunner, FrankenPHP and Swoole
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - run: composer install --no-interaction --no-progress
+
+      - run: spec/tools/runtime-smoke.sh

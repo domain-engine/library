@@ -5,11 +5,11 @@ namespace DomainEngine\Library\Application;
 
 use Attribute;
 
+/**
+ * Marks the method that handles the command in its parameter type; the application's command bus routes
+ * commands to it.
+ */
 #[Attribute(Attribute::TARGET_METHOD)]
-final class CommandHandler
+final readonly class CommandHandler
 {
-    public function __construct(
-        public bool $manualEventRelease = false,
-    ) {
-    }
 }

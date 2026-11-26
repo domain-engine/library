@@ -9,7 +9,7 @@ abstract readonly class IntValue implements Value
 {
     // for consistency reasons value object is always created using static factory methods
     protected function __construct(
-        public int $value
+        public int $value,
     ) {
     }
 
@@ -25,21 +25,39 @@ abstract readonly class IntValue implements Value
 
     public function gt(IntValue $other): bool
     {
+        $this->assertComparableWith($other);
+
         return $this->value > $other->value;
     }
 
     public function lt(IntValue $other): bool
     {
+        $this->assertComparableWith($other);
+
         return $this->value < $other->value;
     }
 
     public function gte(IntValue $other): bool
     {
+        $this->assertComparableWith($other);
+
         return $this->value >= $other->value;
     }
 
     public function lte(IntValue $other): bool
     {
+        $this->assertComparableWith($other);
+
         return $this->value <= $other->value;
+    }
+
+    /**
+     * Ordering is defined between values of the same type only.
+     */
+    private function assertComparableWith(IntValue $other): void
+    {
+        if ($this::class !== $other::class) {
+            throw IncomparableValues::of($this, $other);
+        }
     }
 }

@@ -7,7 +7,8 @@
         "library",
         "value-object",
         "domain-event",
-        "domain"
+        "domain",
+        "process-manager"
     ],
     "license": "MIT",
     "authors": [
@@ -19,10 +20,50 @@
     "require": {
         "php": "^8.2"
     },
-    "require-dev": {},
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.75",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "symfony/service-contracts": "^3.5"
+    },
     "autoload": {
         "psr-4": {
             "DomainEngine\\Library\\": "src/"
         }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "DomainEngine\\Library\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "stan": "phpstan analyse --memory-limit=512M",
+        "cs": "php-cs-fixer check --diff",
+        "cs:fix": "php-cs-fixer fix",
+        "conventions": "@php spec/tools/check-conventions.php",
+        "docs": "python3 spec/tools/check-docs.py",
+        "check": [
+            "@cs",
+            "@conventions",
+            "@stan",
+            "@test",
+            "@docs"
+        ],
+        "hooks": "git config core.hooksPath .githooks"
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "scripts-descriptions": {
+        "cs": "Checks the code style (PER-CS 2.0 as configured in .php-cs-fixer.dist.php)",
+        "cs:fix": "Fixes the code style",
+        "conventions": "Checks the conventions of spec/README.md a style fixer cannot",
+        "docs": "Checks that the links of docs/ and spec/ resolve",
+        "check": "Runs every check the pre-commit hook and CI run",
+        "hooks": "Installs the pre-commit hook of .githooks/ for this clone"
     }
 }
