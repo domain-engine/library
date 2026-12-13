@@ -3,18 +3,19 @@ declare(strict_types=1);
 
 namespace DomainEngine\Library\Tests\Workflow\Process\Fixture;
 
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 
 /**
  * Policy: whenever an order is placed, confirm it to the customer.
- * It has no steps, so it ends after its start handler without calling end().
+ * It has no steps, so it completes after its start handler without returning a Completion.
  */
-final class OrderConfirming extends ProcessManager
+#[Process]
+final class OrderConfirming
 {
     #[Start]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): SendOrderConfirmation
     {
-        $this->send(new SendOrderConfirmation($event->orderId));
+        return new SendOrderConfirmation($event->orderId);
     }
 }

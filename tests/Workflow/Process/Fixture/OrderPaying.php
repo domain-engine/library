@@ -3,25 +3,26 @@ declare(strict_types=1);
 
 namespace DomainEngine\Library\Tests\Workflow\Process\Fixture;
 
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Completion;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 use DomainEngine\Library\Workflow\Step;
 
 /**
  * Multi-step process with a correlated step: only the payment of its own order continues it.
  */
-final class OrderPaying extends ProcessManager
+#[Process]
+final class OrderPaying
 {
     #[Start(correlate: 'orderId')]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): ChargePayment
     {
-        $this->send(new ChargePayment($event->orderId));
+        return new ChargePayment($event->orderId);
     }
 
     #[Step(correlate: 'orderId')]
-    protected function onPaymentCharged(PaymentCharged $event): void
+    public function onPaymentCharged(PaymentCharged $event): Completion
     {
-        $this->send(new ShipOrder($event->orderId));
-        $this->end();
+        return new Completion(new ShipOrder($event->orderId));
     }
 }

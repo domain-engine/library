@@ -17,5 +17,4 @@ New to Domain-Driven Design? Read these in order; each takes a few minutes.
 | solve a specific task or fix an error | [How-to recipes and troubleshooting](process-managers/how-to.md) |
 | look up an attribute, method or rule | [Reference](process-managers/reference.md) |
 | connect process managers to my framework | [Driving process managers](process-managers/adapter.md) |
-| move core-api process managers to the library | [Migrating from core-api](process-managers/migrating-from-core-api.md) |
 | upgrade from an earlier version of the library | [Changelog](../CHANGELOG.md) |

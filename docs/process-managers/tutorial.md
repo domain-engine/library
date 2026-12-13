@@ -53,74 +53,85 @@ Other parts of the application carry out the commands — whatever handles `Rese
 *"Whenever an order is placed, send the customer a confirmation."*
 
 ```php
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
-final class OrderConfirming extends ProcessManager
+#[Process]
+final class OrderConfirming
 {
     #[Start]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): SendOrderConfirmation
     {
-        $this->send(new SendOrderConfirmation($event->orderId));
+        return new SendOrderConfirmation($event->orderId);
     }
 }
 ```
 
+- `#[Process]` marks the class as a process manager. It extends nothing: it is a plain class.
 - `#[Start]` marks the method that reacts to events of exactly its parameter's class, here `OrderPlaced`.
-- `send()` does not send yet: it *records* the decision, and the application delivers it afterwards.
+- The handler **returns** its decision. It sends nothing itself: the application delivers the command afterwards.
+  The return type says what the handler can decide.
 
-Test it — deliver the event with `handle()`, take the recorded commands with `releaseMessages()`:
+Because the handler is a plain method, test it by calling it:
 
 ```php
 $process = new OrderConfirming();
 
+self::assertEquals(new SendOrderConfirmation('order-1'), $process->onOrderPlaced(new OrderPlaced('order-1', 1)));
+```
+
+In the application, a `ProcessInstance` runs the object: it delivers events with `handle()` and hands over the
+decisions with `releaseMessages()`. A test can drive it the same way:
+
+```php
+$process = ProcessInstance::of(new OrderConfirming());
+
 $process->handle(new OrderPlaced('order-1', 1));
 
 self::assertEquals([new SendOrderConfirmation('order-1')], $process->releaseMessages());
-self::assertTrue($process->hasEnded());
+self::assertTrue($process->hasCompleted());
 ```
 
-**What you learned:** a test drives a process manager with `handle()` and checks its decisions with
-`releaseMessages()`. A single reaction like this is a **policy**: with nothing to wait for, it ends right after
-reacting.
+**What you learned:** a handler decides by what it returns, so a test simply calls it. A single reaction like this
+is a **policy**: with nothing to wait for, it completes right after reacting.
 
 ## Step 2 — Several steps
 
 *"Reserve the stock; when it is reserved, charge the payment; when it is paid, ship the order."*
 
 ```php
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Completion;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 use DomainEngine\Library\Workflow\Step;
-final class OrderFulfilling extends ProcessManager
+#[Process]
+final class OrderFulfilling
 {
     private string $orderId = '';
 
     #[Start]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): ReserveStock|Completion
     {
         if ($event->quantity < 1) {
-            $this->end();
-
-            return;
+            return new Completion();
         }
 
         $this->orderId = $event->orderId;
-        $this->send(new ReserveStock($event->orderId, $event->quantity));
+
+        return new ReserveStock($event->orderId, $event->quantity);
     }
 
     #[Step]
-    protected function onStockReserved(StockReserved $event): void
+    public function onStockReserved(StockReserved $event): ChargePayment
     {
-        $this->send(new ChargePayment($this->orderId));
+        return new ChargePayment($this->orderId);
     }
 
     // ...
 
     #[Step]
-    protected function onPaymentCharged(PaymentCharged $event): void
+    public function onPaymentCharged(PaymentCharged $event): Completion
     {
-        $this->send(new ShipOrder($this->orderId));
-        $this->end();
+        return new Completion(new ShipOrder($this->orderId));
     }
 }
 ```
@@ -131,36 +142,38 @@ Three new things:
   process sent, so it comes back to the same object.
 - **Properties remember.** One object handles one order from start to end, so `$orderId` keeps what an earlier step
   learned.
-- **`end()`** says the process is done — after shipping, or at the start when there is nothing to fulfil. A process
-  with steps could always wait for one more event, so it must say when it is finished.
+- **`Completion`** says the process is done — after shipping, with the last command inside it, or at the start when
+  there is nothing to fulfil. A process with steps could always wait for one more event, so a handler returns a
+  `Completion` when it is finished. `ReserveStock|Completion` reads as *"reserves the stock, or is done"*.
 
 Test it step by step:
 
 ```php
-$process = new OrderFulfilling();
+$process = ProcessInstance::of(new OrderFulfilling());
 $process->handle(new OrderPlaced('order-1', 2));
 $process->releaseMessages();
 
 $process->handle(new StockReserved('order-1'));
 self::assertEquals([new ChargePayment('order-1')], $process->releaseMessages());
-self::assertFalse($process->hasEnded());
+self::assertFalse($process->hasCompleted());
 
 $process->handle(new PaymentCharged('order-1'));
 self::assertEquals([new ShipOrder('order-1')], $process->releaseMessages());
-self::assertTrue($process->hasEnded());
+self::assertTrue($process->hasCompleted());
 ```
 
-Forget `end()` in `onPaymentCharged`, and once nothing can reach the process any more, the application stops with an
-explanation:
+If no handler of a process with steps names `Completion` in its return type, the library refuses the class straight
+away. If one branch forgets it — `onPaymentCharged` returning only `ShipOrder`, say — the application stops with an
+explanation once nothing can reach the process any more:
 
 ```text
-Process App\OrderFulfilling has not ended; last handled: onPaymentCharged(PaymentCharged).
+Process App\OrderFulfilling has not completed; last handled: onPaymentCharged(PaymentCharged).
 Steps it can still take: onStockReserved(StockReserved), onStockUnavailable(StockUnavailable), onPaymentCharged(PaymentCharged).
-Call end() on every branch that finishes the process, including early returns, or mark the process #[Persistent] if it waits for a later event.
+Return a Completion on every branch that finishes the process, including early returns, or mark the process #[Persistent] if it waits for a later event.
 ```
 
 **What you learned:** a process with steps reads top to bottom like its workflow — what starts it, what follows,
-when it is done.
+when it is done — and each signature says what that handler can decide.
 
 ## Step 3 — When something goes wrong
 
@@ -170,19 +183,17 @@ Add one more step to `OrderFulfilling`:
 
 ```php
 #[Step]
-protected function onStockUnavailable(StockUnavailable $event): void
+public function onStockUnavailable(StockUnavailable $event): Completion
 {
-    $this->send(new CancelOrder($this->orderId));
-    $this->publish(new OrderRejected($this->orderId));
-    $this->end();
+    return new Completion(new CancelOrder($this->orderId), new OrderRejected($this->orderId));
 }
 ```
 
-`publish()` records an **integration event** — news for systems outside your application, such as accounting.
-Commands and integration events are released together, in the order decided:
+`OrderRejected` is an **integration event** — news for systems outside your application, such as accounting. A
+handler returns it like a command. Commands and integration events are released together, in the order decided:
 
 ```php
-$process = new OrderFulfilling();
+$process = ProcessInstance::of(new OrderFulfilling());
 $process->handle(new OrderPlaced('order-1', 2));
 $process->releaseMessages();
 
@@ -192,10 +203,27 @@ self::assertEquals(
     [new CancelOrder('order-1'), new OrderRejected('order-1')],
     $process->releaseMessages(),
 );
-self::assertTrue($process->hasEnded());
+self::assertTrue($process->hasCompleted());
 ```
 
-**What you learned:** a failure is one more step — decided, tested and ended like the others.
+A handler that decides several messages and does *not* complete yields them, one by one, from a generator:
+
+```php
+/** @return iterable<SendOrderConfirmation|ChargePayment|ReserveStock> */
+#[Start]
+public function onOrderPlaced(OrderPlaced $event): iterable
+{
+    yield new SendOrderConfirmation($event->orderId);
+
+    if ($event->quantity > 10) {
+        yield new ChargePayment($event->orderId); // a large order is paid before its stock is reserved
+    }
+
+    yield new ReserveStock($event->orderId, $event->quantity);
+}
+```
+
+**What you learned:** a failure is one more step — decided, tested and completed like the others.
 
 ## Step 4 — Wait for the bank
 
@@ -209,30 +237,32 @@ So far every step answered the process's own command, within the same request. T
   `correlate: 'orderId'` means *"events with the same `orderId` belong to this process"*.
 
 ```php
+use DomainEngine\Library\Workflow\Completion;
 use DomainEngine\Library\Workflow\Persistent;
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 use DomainEngine\Library\Workflow\Step;
+#[Process]
 #[Persistent]
-final class PrepaidOrderFulfilling extends ProcessManager
+final class PrepaidOrderFulfilling
 {
     private string $orderId = '';
 
     private int $quantity = 0;
 
     #[Start(correlate: 'orderId')]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): RequestBankTransfer
     {
         $this->orderId = $event->orderId;
         $this->quantity = $event->quantity;
-        $this->send(new RequestBankTransfer($event->orderId));
+
+        return new RequestBankTransfer($event->orderId);
     }
 
     #[Step(correlate: 'orderId')]
-    protected function onBankTransferReceived(BankTransferReceived $event): void
+    public function onBankTransferReceived(BankTransferReceived $event): Completion
     {
-        $this->send(new ReserveStock($this->orderId, $this->quantity));
-        $this->end();
+        return new Completion(new ReserveStock($this->orderId, $this->quantity));
     }
 }
 ```
@@ -257,19 +287,18 @@ sequenceDiagram
 Test it the same way, storing the process in between as the store would:
 
 ```php
-$process = new PrepaidOrderFulfilling();
+$process = ProcessInstance::of(new PrepaidOrderFulfilling());
 $process->handle(new OrderPlaced('order-1', 2));
 self::assertEquals([new RequestBankTransfer('order-1')], $process->releaseMessages());
 
 $stored = unserialize(serialize($process->snapshot()));
 self::assertInstanceOf(ProcessSnapshot::class, $stored);
 
-$daysLater = new PrepaidOrderFulfilling();
-$daysLater->restore($stored);
+$daysLater = ProcessInstance::restored(new PrepaidOrderFulfilling(), $stored);
 $daysLater->handle(new BankTransferReceived('order-1'));
 
 self::assertEquals([new ReserveStock('order-1', 2)], $daysLater->releaseMessages());
-self::assertTrue($daysLater->hasEnded());
+self::assertTrue($daysLater->hasCompleted());
 ```
 
 The quantity is not on the transfer, yet `ReserveStock` gets `2`: the process remembered it across requests.
@@ -281,5 +310,5 @@ the same.
 
 - How it works and why: [how process managers work](explanation.md).
 - Tasks and errors you will meet soon: [how-to recipes and troubleshooting](how-to.md).
-- Every attribute, method and rule: [reference](reference.md).
+- Every attribute, return type and rule: [reference](reference.md).
 - Connecting process managers to your framework, once per application: [driving process managers](adapter.md).

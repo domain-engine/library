@@ -10,7 +10,6 @@ use DomainEngine\Library\Application\IntegrationEvent;
 use DomainEngine\Library\Application\IntegrationEventBus;
 use DomainEngine\Library\Domain\DomainEvent;
 use DomainEngine\Library\Tests\Workflow\Process\Store\InMemoryProcessStore;
-use DomainEngine\Library\Workflow\Process\ProcessManager;
 use DomainEngine\Library\Workflow\Process\ProcessStore;
 
 /**
@@ -30,7 +29,7 @@ final class InMemoryApplication implements CommandBus, IntegrationEventBus
     private array $dispatched = [];
 
     /**
-     * @param array<class-string<ProcessManager>, Closure(): ProcessManager> $processes
+     * @param array<class-string, Closure(): object> $processes creates a new object of each #[Process] class
      * @param ProcessStore $store shared by applications that stand for successive requests
      */
     public function __construct(array $processes, ProcessStore $store = new InMemoryProcessStore())

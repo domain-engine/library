@@ -6,8 +6,9 @@ namespace DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Domain\DomainEvent;
 
 /**
- * One #[Start] or #[Step] method of a process manager: the event class it handles, whether
- * the event begins the process, and the event property it correlates by (null when it does not).
+ * One #[Start] or #[Step] method of a process manager: the event class it handles, whether the event begins the
+ * process, the event property it correlates by (null when it does not), and what its return type says it decides —
+ * whether it may complete the process, and whether it yields its messages.
  */
 final readonly class ProcessHandler
 {
@@ -19,6 +20,8 @@ final readonly class ProcessHandler
         public string $eventClass,
         public bool $starts,
         public ?string $correlatesBy,
+        public bool $completes = false,
+        public bool $yields = false,
     ) {
     }
 

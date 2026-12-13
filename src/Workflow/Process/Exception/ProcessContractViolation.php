@@ -9,11 +9,11 @@ use DomainEngine\Library\Workflow\Process\ProcessHandler;
 use LogicException;
 
 /**
- * A process manager was used against its contract: an event delivered in a state that cannot
- * accept it, a decision made outside of a handler, a correlation that does not hold, or a process
+ * A process instance was used against its contract: an event delivered in a state that cannot
+ * accept it, a handler returning something that is no decision, a correlation that does not hold, or a process
  * stored or restored in a state it cannot be continued from.
  *
- * @see \DomainEngine\Library\Workflow\Process\ProcessManager
+ * @see \DomainEngine\Library\Workflow\Process\ProcessInstance
  */
 final class ProcessContractViolation extends LogicException
 {
@@ -40,9 +40,9 @@ final class ProcessContractViolation extends LogicException
         ));
     }
 
-    public static function ended(string $process, ProcessHandler $handler): self
+    public static function completed(string $process, ProcessHandler $handler): self
     {
-        return new self(sprintf('Process %s has ended and cannot handle %s.', $process, $handler->describe()));
+        return new self(sprintf('Process %s has completed and cannot handle %s.', $process, $handler->describe()));
     }
 
     public static function failed(string $process, ProcessHandler $handler, ?ProcessHandler $failedIn): self
@@ -50,7 +50,7 @@ final class ProcessContractViolation extends LogicException
         return new self(sprintf(
             'Process %s failed in %s and cannot handle %s. Discard this instance.',
             $process,
-            self::failedIn($failedIn),
+            self::describe($failedIn),
             $handler->describe(),
         ));
     }
@@ -59,19 +59,21 @@ final class ProcessContractViolation extends LogicException
     {
         return new self(sprintf(
             'Process %s received %s while still executing %s. A handler must not dispatch commands or events '
-            . 'itself; record them with send() / publish() and let them be released after the handler.',
+            . 'itself; it returns them, and they are released after the handler.',
             $process,
             $handler->describe(),
             $handling->describe(),
         ));
     }
 
-    public static function outsideOfHandler(string $process, string $method): self
+    public static function unexpectedDecision(string $process, ProcessHandler $handler, mixed $decision): self
     {
         return new self(sprintf(
-            '%s::%s() can only be called while a #[Start] or #[Step] handler is executing.',
+            'Process %s decided %s in %s, which is no decision. A handler returns nothing, a command, an integration '
+            . 'event or a Completion; a generator handler yields commands and integration events and returns nothing.',
             $process,
-            $method,
+            get_debug_type($decision),
+            $handler->describe(),
         ));
     }
 
@@ -89,9 +91,10 @@ final class ProcessContractViolation extends LogicException
     {
         return new self(sprintf(
             'Process %s continues with %s by "%s", but it was never correlated by "%s". '
-            . 'Correlate it on start (#[Start(correlate: ...)]) or with correlate().',
+            . 'Correlate it on start (#[Start(correlate: ...)]) or keep the value in its property $%s.',
             $process,
             $handler->describe(),
+            $carried->property,
             $carried->property,
             $carried->property,
         ));
@@ -136,11 +139,11 @@ final class ProcessContractViolation extends LogicException
     /**
      * @param list<ProcessHandler> $steps
      */
-    public static function notEnded(string $process, ?ProcessHandler $lastHandled, array $steps): self
+    public static function notCompleted(string $process, ?ProcessHandler $lastHandled, array $steps): self
     {
         return new self(sprintf(
-            "Process %s has not ended; last handled: %s.\nSteps it can still take: %s.\n"
-            . 'Call end() on every branch that finishes the process, including early returns, '
+            "Process %s has not completed; last handled: %s.\nSteps it can still take: %s.\n"
+            . 'Return a Completion on every branch that finishes the process, including early returns, '
             . 'or mark the process #[Persistent] if it waits for a later event.',
             $process,
             self::describe($lastHandled),
@@ -148,13 +151,13 @@ final class ProcessContractViolation extends LogicException
         ));
     }
 
-    public static function failedInsteadOfEnding(string $process, ?ProcessHandler $failedIn): self
+    public static function failedInsteadOfCompleting(string $process, ?ProcessHandler $failedIn): self
     {
         return new self(sprintf(
-            'Process %s has not ended because it failed in %s; see the exception that was thrown there. '
+            'Process %s has not completed because it failed in %s; see the exception that was thrown there. '
             . 'Discard this instance.',
             $process,
-            self::failedIn($failedIn),
+            self::describe($failedIn),
         ));
     }
 
@@ -166,7 +169,7 @@ final class ProcessContractViolation extends LogicException
     public static function notRunning(string $process): self
     {
         return new self(sprintf(
-            'Process %s is not running, so there is nothing to store: an ended process is removed from the store.',
+            'Process %s is not running, so there is nothing to store: a completed process is removed from the store.',
             $process,
         ));
     }
@@ -177,7 +180,7 @@ final class ProcessContractViolation extends LogicException
             'Process %s failed in %s, so it cannot be stored: its state may be half-changed. Discard this instance; '
             . 'a snapshot stored before is still valid.',
             $process,
-            self::failedIn($failedIn),
+            self::describe($failedIn),
         ));
     }
 
@@ -197,7 +200,7 @@ final class ProcessContractViolation extends LogicException
     {
         return new self(sprintf(
             'Process %s is not correlated by %s, the property its correlated steps use, so no event could find it '
-            . 'once stored. Correlate it on start (#[Start(correlate: ...)]) or with correlate().',
+            . 'once stored. Correlate it on start (#[Start(correlate: ...)]) or keep the value in a property of that name.',
             $process,
             implode(' or ', array_map(static fn (string $property): string => '"' . $property . '"', $stepProperties)),
         ));
@@ -216,22 +219,6 @@ final class ProcessContractViolation extends LogicException
     public static function foreignSnapshot(string $process, string $snapshotProcess): self
     {
         return new self(sprintf('Process %s cannot be restored from a snapshot of %s.', $process, $snapshotProcess));
-    }
-
-    public static function restoredAfterStart(string $process): self
-    {
-        return new self(sprintf(
-            'Process %s has already started; a snapshot is restored into a new instance.',
-            $process,
-        ));
-    }
-
-    /**
-     * Only a failed restore() leaves a process failed without a handler that ran.
-     */
-    private static function failedIn(?ProcessHandler $handler): string
-    {
-        return $handler?->describe() ?? 'restore()';
     }
 
     private static function describe(?ProcessHandler $handler): string

@@ -10,7 +10,7 @@
         "domain",
         "process-manager"
     ],
-    "license": "MIT",
+    "license": "LicenseRef-NCOL-1.0",
     "authors": [
         {
             "name": "Peter Brecska",

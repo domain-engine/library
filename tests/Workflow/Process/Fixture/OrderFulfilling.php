@@ -3,49 +3,47 @@ declare(strict_types=1);
 
 namespace DomainEngine\Library\Tests\Workflow\Process\Fixture;
 
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Completion;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 use DomainEngine\Library\Workflow\Step;
 
 /**
  * Multi-step process whose steps are outcomes of the commands it sent (causal steps).
- * Steps read the order from the instance's state, not from the event.
+ * Steps read the order from the object's state, not from the event.
  */
-final class OrderFulfilling extends ProcessManager
+#[Process]
+final class OrderFulfilling
 {
     private string $orderId = '';
 
     #[Start]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): ReserveStock|Completion
     {
         if ($event->quantity < 1) {
-            $this->end();
-
-            return;
+            return new Completion();
         }
 
         $this->orderId = $event->orderId;
-        $this->send(new ReserveStock($event->orderId, $event->quantity));
+
+        return new ReserveStock($event->orderId, $event->quantity);
     }
 
     #[Step]
-    protected function onStockReserved(StockReserved $event): void
+    public function onStockReserved(StockReserved $event): ChargePayment
     {
-        $this->send(new ChargePayment($this->orderId));
+        return new ChargePayment($this->orderId);
     }
 
     #[Step]
-    protected function onStockUnavailable(StockUnavailable $event): void
+    public function onStockUnavailable(StockUnavailable $event): Completion
     {
-        $this->send(new CancelOrder($this->orderId));
-        $this->publish(new OrderRejected($this->orderId));
-        $this->end();
+        return new Completion(new CancelOrder($this->orderId), new OrderRejected($this->orderId));
     }
 
     #[Step]
-    protected function onPaymentCharged(PaymentCharged $event): void
+    public function onPaymentCharged(PaymentCharged $event): Completion
     {
-        $this->send(new ShipOrder($this->orderId));
-        $this->end();
+        return new Completion(new ShipOrder($this->orderId));
     }
 }

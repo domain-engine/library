@@ -7,7 +7,7 @@ Everything needed to continue work on this library that is not meant for its use
 |---|---|
 | [decisions.md](decisions.md) | Directives and decisions of the project owner, in order, with their consequences |
 | [process-manager-design.md](process-manager-design.md) | Why the process manager is designed as it is: evidence, decisions, rejected alternatives, open points |
-| [roadmap.md](roadmap.md) | Promoting core-api abstractions into the library: findings, work slices, status, open questions |
+| [roadmap.md](roadmap.md) | Abstractions still to add: findings, work slices, status, open questions |
 | [documentation.md](documentation.md) | Who reads `docs/`, how to write for them, where each kind of content goes |
 | [tools/](tools) | `mutation-check.py`, `check-docs.py` |
 
@@ -22,21 +22,19 @@ application. It contains:
 - **ports** application code depends on (`CommandBus`, `EventBus`, `IntegrationEventBus`, `ProcessStore`, ...).
 
 It contains **no adapters**: no buses, middlewares, class discovery, DI factories, persistence, id generation or
-wiring. Those belong to the application (core-api's `Infrastructure`), or later to a separate bridge package. Tests and
+wiring. Those belong to the application (its infrastructure layer), or later to a separate bridge package. Tests and
 test doubles live in `tests/` only.
 
 A change belongs here when a second, unrelated application would need exactly the same *concept*; it belongs to the
 application when it decides *how* something runs.
 
 Priorities, in order: the developer experience of the library's users; then the readability of the base classes they
-open to understand it (`ProcessManager` contains no reflection — that lives in `ProcessDefinition`).
-
-core-api is evidence of how the patterns are used, not a template to copy.
+open to understand it (`ProcessInstance` contains no reflection — that lives in `ProcessDefinition`).
 
 <a id="conventions"></a>
 ## Conventions
 
-Code (carried over from core-api's rules, plus the library's own):
+Code:
 
 - No `else`, `elseif`, `switch`, or `match` replacing a switch: early returns, or default-then-override.
 - `??` only for a default or `?? throw`; never `?:` / `??` to choose between business alternatives.
@@ -44,7 +42,7 @@ Code (carried over from core-api's rules, plus the library's own):
 - Value objects: public readonly promoted properties, no getters.
 - **Process manager classes are named in the present continuous**: `OrderFulfilling`, `PrepaidOrderFulfilling`,
   `OrderConfirming` — they describe something ongoing. `docs/` shows this through its examples only and never states
-  it as a rule. Handlers are `protected` and named `on<Event>`; events are in the past tense, commands imperative.
+  it as a rule. Handlers are `public` and named `on<Event>`; events are in the past tense, commands imperative.
 - Exceptions: named constructors whose message says what happened, why, and how to fix it. `LogicException` for
   programming errors, `RuntimeException` for runtime conditions (`ProcessAlreadyStored`).
 - Self-explanatory code; docblocks on the public API, inline comments only where code cannot say it.
@@ -60,8 +58,8 @@ Code (carried over from core-api's rules, plus the library's own):
 ```
 src/Domain/                 AggregateRoot, RecordsEvents, DomainEvent, Value, Value/{Int,String,Bool}Value
 src/Application/            Command, CommandHandler, CommandBus, EventBus, IntegrationEvent, IntegrationEventBus
-src/Workflow/               Start, Step, Persistent
-src/Workflow/Process/       ProcessManager, ProcessDefinition, ProcessHandler, ProcessStatus, Correlation,
+src/Workflow/               Process, Start, Step, Persistent, Completion
+src/Workflow/Process/       ProcessInstance, ProcessDefinition, ProcessHandler, ProcessStatus, Correlation,
                             ProcessSnapshot, ProcessStore, Exception/
 tests/Domain/               value objects, RecordsEvents
 tests/Workflow/Process/     pattern tests; Fixture/ (shop domain); Synchronous/ (reference adapter);
@@ -101,10 +99,3 @@ python3 spec/tools/check-docs.py        # links resolve; review repeated phrases
 `spec/tools/check-conventions.php` checks the conventions above that a style fixer cannot (no `else`, `switch`,
 `match`, `empty()`, `assert()`, references, `And` / `Or` in method names, `#[\Override]`; one class per file).
 Dependencies resolve for PHP 8.2 (`config.platform` in `composer.json`), the lowest version the library supports.
-
-## Related project
-
-core-api: `/home/pepies/project/coreapi-v3`. Its process managers are in `app/src/application/*/Process/`, the base
-classes and the persistent-process draft in `app/src/application/Common/Workflow/`, the wiring in
-`app/src/infrastructure/Factory/Services/EventBusFactory.php`. Its process store is to be a native PDO adapter based on
-`tests/Workflow/Process/Store/PdoProcessStore.php`.

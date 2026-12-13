@@ -38,7 +38,16 @@ final readonly class Correlation
      */
     public static function carriedBy(DomainEvent $event, string $property): ?self
     {
-        $identifier = self::identifier($property, get_object_vars($event)[$property] ?? null);
+        return self::held($property, get_object_vars($event)[$property] ?? null);
+    }
+
+    /**
+     * The correlation $value stands for under $property; null while it is no identifier yet (null or empty),
+     * e.g. a process property that is set by a later handler.
+     */
+    public static function held(string $property, mixed $value): ?self
+    {
+        $identifier = self::identifier($property, $value);
 
         if (null === $identifier) {
             return null;

@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 namespace DomainEngine\Library\Tests\Workflow\Process\Fixture;
 
+use DomainEngine\Library\Workflow\Completion;
 use DomainEngine\Library\Workflow\Persistent;
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Process;
 use DomainEngine\Library\Workflow\Start;
 use DomainEngine\Library\Workflow\Step;
 
@@ -12,25 +13,26 @@ use DomainEngine\Library\Workflow\Step;
  * Persistent process: a prepaid order waits for the bank transfer, possibly for days, then reserves
  * its stock. The quantity is not on the transfer, so continuing proves the state was restored.
  */
+#[Process]
 #[Persistent]
-final class PrepaidOrderFulfilling extends ProcessManager
+final class PrepaidOrderFulfilling
 {
     private string $orderId = '';
 
     private int $quantity = 0;
 
     #[Start(correlate: 'orderId')]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): RequestBankTransfer
     {
         $this->orderId = $event->orderId;
         $this->quantity = $event->quantity;
-        $this->send(new RequestBankTransfer($event->orderId));
+
+        return new RequestBankTransfer($event->orderId);
     }
 
     #[Step(correlate: 'orderId')]
-    protected function onBankTransferReceived(BankTransferReceived $event): void
+    public function onBankTransferReceived(BankTransferReceived $event): Completion
     {
-        $this->send(new ReserveStock($this->orderId, $this->quantity));
-        $this->end();
+        return new Completion(new ReserveStock($this->orderId, $this->quantity));
     }
 }
