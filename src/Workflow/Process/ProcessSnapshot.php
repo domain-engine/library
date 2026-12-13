@@ -14,7 +14,7 @@ namespace DomainEngine\Library\Workflow\Process;
 final readonly class ProcessSnapshot
 {
     /**
-     * @param class-string<ProcessManager> $process
+     * @param class-string $process
      * @param list<Correlation> $correlations
      * @param array<string, mixed> $state
      */

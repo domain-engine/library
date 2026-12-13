@@ -19,7 +19,7 @@ interface ProcessStore
     /**
      * Finds the stored instance and locks it until the caller's transaction ends.
      *
-     * @param class-string<ProcessManager> $process
+     * @param class-string $process
      */
     public function find(string $process, Correlation $correlation): ?ProcessSnapshot;
 
@@ -35,9 +35,9 @@ interface ProcessStore
     public function save(ProcessSnapshot $snapshot): void;
 
     /**
-     * Forgets the stored instance, e.g. once it has ended.
+     * Forgets the stored instance, e.g. once it has completed.
      *
-     * @param class-string<ProcessManager> $process
+     * @param class-string $process
      */
     public function remove(string $process, Correlation $correlation): void;
 }

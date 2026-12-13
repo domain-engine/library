@@ -12,7 +12,7 @@ use Attribute;
  * With $correlate, the process instance is correlated with the start event's public property
  * of that name, e.g. #[Start(correlate: 'orderId')].
  *
- * @see \DomainEngine\Library\Workflow\Process\ProcessManager
+ * @see \DomainEngine\Library\Workflow\Process
  */
 #[Attribute(Attribute::TARGET_METHOD)]
 final readonly class Start

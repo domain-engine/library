@@ -17,20 +17,21 @@ its first event, and `handlers()` lists the event classes to subscribe it to.
 Then, for every domain event and every registered process class:
 
 1. **Find the handler:** `ProcessDefinition::of($class)->handlerFor($event)`. None: skip.
-2. **A start** (`$handler->starts`): create a new process object and `handle()` the event.
+2. **A start** (`$handler->starts`): create a new process object, wrap it with `ProcessInstance::of()` and
+   `handle()` the event.
 3. **A step:** find the process(es) it continues and `handle()` the event:
    - `$handler->correlatesBy === null` — the process whose released command caused this event (in a synchronous
      adapter: the innermost one whose messages are being dispatched);
    - otherwise — `$handler->correlationOf($event)`; `null` means the event belongs to no process. Look among the
-     processes in memory with `isCorrelatedWith()`; one found there that has ended receives nothing, because its old
-     snapshot stays in the store until step 5. Only if none is found, look in the store with `ProcessStore::find()`
-     and `restore()` the snapshot into a new object.
+     instances in memory with `isCorrelatedWith()`; one found there that has completed receives nothing, because its
+     old snapshot stays in the store until step 5. Only if none is found, look in the store with
+     `ProcessStore::find()` and continue the snapshot on a new object with `ProcessInstance::restored()`.
 4. **Dispatch** `releaseMessages()` through your `CommandBus` and `IntegrationEventBus`. Commands may cause further
    events, which go through the same steps.
 5. **When the event that brought the process is processed:**
-   - ended → forget it, and `ProcessStore::remove()` it if it came from the store;
-   - not ended and `ProcessDefinition::of($class)->persistent` → `ProcessStore::save($process->snapshot())`;
-   - not ended otherwise → `assertEnded()`, which throws an explanation: nothing can reach it any more.
+   - completed → forget it, and `ProcessStore::remove()` it if it came from the store;
+   - not completed and `ProcessDefinition::of($class)->persistent` → `ProcessStore::save($instance->snapshot())`;
+   - not completed otherwise → `assertCompleted()`, which throws an explanation: nothing can reach it any more.
 
 Process each incoming event in one database transaction: the store locks a process it finds until that transaction
 ends, so an event of the same process arriving concurrently waits for it. Exceptions from handlers, from dispatching
@@ -45,9 +46,9 @@ When commands or events go through a queue, an event may arrive in a later reque
   asynchronously arrives in a later request: give that step `correlate`.
 - **A failing step** propagates. Once your transaction rolls back, the store holds the process as it was, so delivering
   the event again retries the step.
-- **A step delivered again** after its process ended finds nothing and is ignored.
+- **A step delivered again** after its process completed finds nothing and is ignored.
 - **A start delivered again** while its process waits fails with `ProcessAlreadyStored`; skip it. After the process
-  has ended, the same start begins a new process: if your transport redelivers messages, deduplicate them before they
+  has completed, the same start begins a new process: if your transport redelivers messages, deduplicate them before they
   reach the adapter, for example with an inbox table.
 - **A step that arrives before its start** finds no process and is ignored; the process then waits for it in vain.
   Deliver the events of one process in order.
@@ -60,7 +61,7 @@ In a worker, the same services serve request after request, so nothing of one re
 - **The library** remembers nothing between requests except the definition `ProcessDefinition::of()` reads once per
   class, which never changes. Reading the definitions at boot warms the worker.
 - **Process objects** belong to one process instance. Create a new one for every start and every restore, never a
-  shared service: a reused object refuses the event (*"…has already started…"*, *"…has ended…"*).
+  shared service: an object holds the state of its case, and a shared one would carry it into the next case.
 - **The adapter** holds the processes of the event in flight. A request that ends, also by an exception, leaves
   nothing behind; one aborted without unwinding — a timeout, a cancelled coroutine — can. Implement Symfony's
   `ResetInterface`, as the reference adapter does, and forget them in `reset()`. Symfony resets such services between
@@ -91,8 +92,8 @@ to test it against the contract below.
   event was delivered twice — and `CorrelationTaken` for a continued one.
 - A snapshot you read back is not new: construct it without the `new` argument.
 - `snapshot()` changes nothing, so the adapter may take it again to retry a failed `save()`. Its `new` comes from
-  whether the object was restored, so after saving a new process, continue it by restoring a new object from the
-  store — saving the same object again would be refused as a duplicate start.
+  whether the instance was restored, so after saving a new process, continue it by restoring a new object from the
+  store — saving the same instance again would be refused as a duplicate start.
 - `remove()` forgets the stored process identified by the correlation.
 - Store the state however suits you: one column per property, a JSON column, or `serialize()`. Values are what the
   process keeps in its properties — scalars, arrays and value objects.

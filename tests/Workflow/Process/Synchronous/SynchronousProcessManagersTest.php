@@ -140,13 +140,13 @@ final class SynchronousProcessManagersTest extends TestCase
     }
 
     #[Test]
-    public function aProcessThatDoesNotEndIsReportedWhereItStarted(): void
+    public function aProcessThatDoesNotCompleteIsReportedWhereItStarted(): void
     {
         $application = self::fulfilment()
             ->handles(ReserveStock::class, static fn (ReserveStock $command): array => [new StockReserved($command->orderId)]);
 
         $this->expectException(ProcessContractViolation::class);
-        $this->expectExceptionMessage('has not ended; last handled: onStockReserved(StockReserved).');
+        $this->expectExceptionMessage('has not completed; last handled: onStockReserved(StockReserved).');
 
         $application->happened(new OrderPlaced('order-1', 2));
     }

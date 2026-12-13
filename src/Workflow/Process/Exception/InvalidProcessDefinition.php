@@ -4,7 +4,8 @@ declare(strict_types=1);
 namespace DomainEngine\Library\Workflow\Process\Exception;
 
 use DomainEngine\Library\Domain\DomainEvent;
-use DomainEngine\Library\Workflow\Process\ProcessManager;
+use DomainEngine\Library\Workflow\Completion;
+use DomainEngine\Library\Workflow\Process;
 use LogicException;
 use ReflectionMethod;
 
@@ -15,12 +16,13 @@ use ReflectionMethod;
  */
 final class InvalidProcessDefinition extends LogicException
 {
-    public static function notAProcessManager(string $class): self
+    public static function notAProcess(string $class): self
     {
         return new self(sprintf(
-            '%s cannot be used as a process: it must be a concrete class extending %s.',
+            '%s cannot be used as a process: it must be a concrete class marked #[%s] itself '
+            . '(PHP does not inherit attributes from a parent class).',
             $class,
-            ProcessManager::class,
+            Process::class,
         ));
     }
 
@@ -41,11 +43,43 @@ final class InvalidProcessDefinition extends LogicException
         ));
     }
 
-    public static function handlerNotCallable(ReflectionMethod $method): self
+    public static function handlerNotPublic(ReflectionMethod $method): self
     {
         return new self(sprintf(
-            'Handler %s must be a protected or public, non-static method.',
+            'Handler %s must be a public, non-static method.',
             self::name($method),
+        ));
+    }
+
+    public static function handlerReturnType(ReflectionMethod $method): self
+    {
+        return new self(sprintf(
+            'Handler %s must declare what it decides in its return type: void, or command and integration event '
+            . 'classes, alone, nullable or in a union, with %s when it may complete the process. '
+            . 'A handler deciding several messages yields them and returns iterable or Generator.',
+            self::name($method),
+            Completion::class,
+        ));
+    }
+
+    public static function neverCompletes(string $class): self
+    {
+        return new self(sprintf(
+            'Process %s has steps, but no handler can complete it: none names %s in its return type. '
+            . 'Return a Completion from every handler that finishes the process, including early returns.',
+            $class,
+            Completion::class,
+        ));
+    }
+
+    public static function correlatingPropertyNotState(string $class, string $property): self
+    {
+        return new self(sprintf(
+            'Process %s correlates by "%s", so its property $%s correlates the process with its value, but it is '
+            . 'promoted, readonly or static. Make it a plain property the handlers set, or rename it.',
+            $class,
+            $property,
+            $property,
         ));
     }
 

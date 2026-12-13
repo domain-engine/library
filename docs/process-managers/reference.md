@@ -1,9 +1,10 @@
 # Reference
 
-Namespaces: attributes in `DomainEngine\Library\Workflow`, everything else in `DomainEngine\Library\Workflow\Process`.
+Namespaces: what a process manager uses — the attributes and `Completion` — in `DomainEngine\Library\Workflow`;
+everything else in `DomainEngine\Library\Workflow\Process`.
 
 - [Attributes](#attributes)
-- [Methods for handlers](#handler-methods)
+- [What a handler returns](#decisions)
 - [Methods for applications and tests](#driving-methods)
 - [Rules](#rules)
 - [Supporting types](#types)
@@ -14,95 +15,114 @@ Namespaces: attributes in `DomainEngine\Library\Workflow`, everything else in `D
 
 | Attribute | On | Meaning |
 |---|---|---|
+| `#[Process]` | class | The class is a process manager. It goes on the concrete class itself; it extends nothing from the library. |
 | `#[Start]` | method | Reacts to the event in its parameter type by beginning a new process. |
 | `#[Start(correlate: 'p')]` | method | …and correlates the process with the event's property `p`. |
 | `#[Step]` | method | Continues a running process with the event its own command caused. |
 | `#[Step(correlate: 'p')]` | method | Continues the running process correlated with the event's property `p`. |
 | `#[Persistent]` | class | The process may wait for an event of a later request; it is stored in between. Subclasses inherit it. |
 
-<a id="handler-methods"></a>
-## Methods for handlers
+<a id="decisions"></a>
+## What a handler returns
 
-Protected, `final`; callable only while a `#[Start]` or `#[Step]` handler is executing.
+A handler decides by what it returns; its return type declares what it can decide.
 
-| Method | Effect |
+| Return type | The handler decides |
 |---|---|
-| `send(Command $command)` | Records a command. |
-| `publish(IntegrationEvent $event)` | Records an integration event. |
-| `end()` | Finishes the process. Decisions recorded so far are kept. |
-| `correlate(string $property, int\|string\|Stringable\|IntValue\|StringValue $value)` | Correlates the process with a value learned while running. |
+| `void` | nothing. |
+| A command or integration event class, e.g. `ReserveStock`; `?ReserveStock` | that message; with `null`, nothing. |
+| A union of them, e.g. `ShipOrder\|OrderRejected` | one of those messages. |
+| `Completion`, or a union naming it, e.g. `ReserveStock\|Completion` | to complete the process, after the messages given to it: `new Completion(new ShipOrder($id))`. |
+| `iterable` or `Generator`, with `yield` | the messages it yields, in order. A generator handler does not complete the process and returns nothing. Declare the messages with `@return iterable<ReserveStock\|ShipOrder>` for static analysis. |
+
+`Completion` takes commands and integration events in its constructor and keeps them, in order, in `messages`.
+
+A property named like a correlation its handlers use correlates the process with its value once it is neither `null`
+nor `''`: with `#[Step(correlate: 'transferId')]`, a handler that sets `$this->transferId` correlates the process by
+`transferId`. Static analysers see such a property as written only; it is read by the library.
 
 <a id="driving-methods"></a>
 ## Methods for applications and tests
 
-Public, `final`. `releaseMessages()` and `snapshot()` are refused while a handler of the same object executes.
+`ProcessInstance` runs one process object. `releaseMessages()` and `snapshot()` are refused while a handler of the
+same instance executes.
 
 | Method | Effect |
 |---|---|
-| `handle(DomainEvent $event)` | Delivers the event to the handler declared for its class. |
+| `ProcessInstance::of(object $process)` | A process that has not started, on a new object of a `#[Process]` class. |
+| `ProcessInstance::restored(object $process, ProcessSnapshot $snapshot)` | A stored process continuing on a new object. If the snapshot cannot be restored, the exception propagates and there is no instance. |
+| `process` | The process object. |
+| `handle(DomainEvent $event)` | Delivers the event to the handler declared for its class and records what it returns. |
 | `releaseMessages(): list<Command\|IntegrationEvent>` | Returns the recorded commands and integration events in the order decided, and forgets them. |
-| `hasEnded(): bool` | Whether the process has finished. |
-| `isCorrelatedWith(Correlation $correlation): bool` | Whether the correlation identifies this process, also after it has ended. A failed handler or `restore()` leaves none. |
-| `assertEnded()` | Throws, naming the last handler and the remaining steps, unless the process has ended. A failed process says where it failed instead. |
-| `snapshot(): ProcessSnapshot` | The running persistent process as data, for a `ProcessStore`. Changes nothing, so it can be retried. `new` unless the object was restored. |
-| `restore(ProcessSnapshot $snapshot)` | Continues a stored process on this new object. If it throws, the object refuses every event. |
+| `hasCompleted(): bool` | Whether the process has completed. |
+| `isCorrelatedWith(Correlation $correlation): bool` | Whether the correlation identifies this process, also after it has completed. A failed handler leaves none it brought. |
+| `assertCompleted()` | Throws, naming the last handler and the remaining steps, unless the process has completed. A failed process says where it failed instead. |
+| `snapshot(): ProcessSnapshot` | The running persistent process as data, for a `ProcessStore`. Changes nothing, so it can be retried. `new` unless the instance was restored. |
 
 <a id="rules"></a>
 ## Rules
 
-**Definition** — checked once per class (`ProcessDefinition::of()`, or the first `handle()`); a violation throws
+**Definition** — checked once per class (`ProcessDefinition::of()`, or `ProcessInstance::of()`); a violation throws
 `InvalidProcessDefinition`:
 
-1. The class is a concrete subclass of `ProcessManager` with at least one `#[Start]`.
-2. A handler is a `protected` or `public`, non-static method with exactly one parameter, typed with a concrete class
-   implementing `DomainEvent`.
-3. A method is either `#[Start]` or `#[Step]`, and each event class is handled by one method only. An override of a
-   handler repeats its attribute: PHP does not inherit attributes.
-4. A `correlate` property is a public, non-static property of the handler's event class.
-5. A `#[Persistent]` process has at least one `#[Step(correlate: ...)]`.
-6. Every state property of a `#[Persistent]` process has a default value, and its name is unique in the class
+1. The class is concrete and marked `#[Process]` itself, with at least one `#[Start]`. PHP does not inherit
+   attributes: a parent class is a plain class whose handlers and state its subclasses inherit.
+2. A handler is a `public`, non-static method with exactly one parameter, typed with a concrete class implementing
+   `DomainEvent`.
+3. A handler declares a return type from [what a handler returns](#decisions). A class that is both a command and an
+   integration event is refused, and so is a generator declared other than `iterable` or `Generator`.
+4. A process with `#[Step]` handlers has a handler whose return type names `Completion`.
+5. A method is either `#[Start]` or `#[Step]`, and each event class is handled by one method only. An override of a
+   handler repeats its attribute.
+6. A `correlate` property is a public, non-static property of the handler's event class. A process property of that
+   name is neither promoted by the constructor, `readonly` nor `static`.
+7. A `#[Persistent]` process has at least one `#[Step(correlate: ...)]`.
+8. Every state property of a `#[Persistent]` process has a default value, and its name is unique in the class
    hierarchy. A subclass may redeclare an inherited protected or public state property, e.g. to change its default.
 
 **Lifecycle** — a violation throws `ProcessContractViolation`:
 
-7. A start handler runs on a new object only; a step only after the start; nothing after the end or after a failure.
-8. An event is matched by its exact class: an event without a handler — including a subclass of a handler's
-   parameter type — is refused.
-9. While a handler executes, no event can reach the same object, and its `releaseMessages()` and `snapshot()` are
-   refused.
-10. A handler is all-or-nothing: if it throws, its commands, integration events, `end()` and correlations are
-    discarded, and the object refuses further events.
-11. A process without `#[Step]` handlers ends after its start handler.
+9. A start handler runs on a new instance only; a step only after the start; nothing after the completion or after a
+   failure.
+10. An event is matched by its exact class: an event without a handler — including a subclass of a handler's
+    parameter type — is refused.
+11. While a handler executes, no event can reach the same instance, and its `releaseMessages()` and `snapshot()` are
+    refused.
+12. A handler is all-or-nothing: if it throws, also while yielding, its messages, completion and correlations are
+    discarded, and the instance refuses further events. A generator handler that yields something other than a
+    command or integration event, or returns a value, fails the same way.
+13. A process without `#[Step]` handlers completes after its start handler.
 
 **Correlation:**
 
-12. A correlated handler refuses an event that carries no value in the property (`null`, `''`, or a `Stringable`
+14. A correlated handler refuses an event that carries no value in the property (`null`, `''`, or a `Stringable`
     that renders `''`).
-13. A correlated step refuses an event whose value differs from the process's correlation, or when the process was
+15. A correlated step refuses an event whose value differs from the process's correlation, or when the process was
     never correlated by that property.
-14. A correlation keeps its value once set.
-15. Values may be `int`, `string`, `IntValue`, `StringValue` or `Stringable`, and are compared as strings.
+16. A correlation keeps its value once set: a property named like it may not change to another value. Setting it back
+    to `null` keeps the correlation.
+17. Values may be `int`, `string`, `IntValue`, `StringValue` or `Stringable`, and are compared as strings.
 
 **Persistence:**
 
-16. The state of a persistent process is every property declared below `ProcessManager` that is neither promoted by
-    the constructor, `readonly` nor `static` — including private properties of parent classes. A dependency assigned
-    in the constructor body is state unless it is `readonly`.
-17. Only a running `#[Persistent]` process whose messages have been released, and which is correlated by a property
+18. The state of a persistent process is every property of its class and parents that is neither promoted by the
+    constructor, `readonly` nor `static` — including private properties of parent classes. A dependency assigned in
+    the constructor body is state unless it is `readonly`.
+19. Only a running `#[Persistent]` process whose messages have been released, and which is correlated by a property
     one of its correlated steps uses, can be snapshotted.
-18. A snapshot is restored into a new object of the same class. Stored values for properties the class no longer has
+20. A snapshot is restored on a new object of the same class. Stored values for properties the class no longer has
     are ignored; properties missing from the snapshot keep their default.
-19. A snapshot is `new` unless its object was restored from a stored snapshot. To continue a process after saving it,
-    restore it into a new object. What a store refuses is part of [its contract](adapter.md#store).
+21. A snapshot is `new` unless its instance was restored from a stored snapshot. To continue a process after saving
+    it, restore it on a new object. What a store refuses is part of [its contract](adapter.md#store).
 
 <a id="types"></a>
 ## Supporting types
 
 | Type | Purpose |
 |---|---|
-| `ProcessDefinition` | The specification of a class: `of($class)`, `handlers()`, `handlerFor($event)`, `steps()`, `hasSteps()`, `persistent`, `stateOf()`, `restoreState()`. |
-| `ProcessHandler` | One handler: `method`, `eventClass`, `starts`, `correlatesBy`, `correlationOf($event)`. |
-| `Correlation` | `property` and `value`: `of($property, $value)`, `carriedBy($event, $property)`, `equals()`, `isAmong($correlations)`. |
+| `ProcessDefinition` | The specification of a class: `of($class)`, `handlers()`, `handlerFor($event)`, `steps()`, `hasSteps()`, `persistent`, `correlationsOf($process)`, `stateOf()`, `restoreState()`. |
+| `ProcessHandler` | One handler: `method`, `eventClass`, `starts`, `correlatesBy`, `completes`, `yields`, `correlationOf($event)`. |
+| `Correlation` | `property` and `value`: `of($property, $value)`, `carriedBy($event, $property)`, `held($property, $value)`, `equals()`, `isAmong($correlations)`. |
 | `ProcessSnapshot` | `process` (class), `correlations`, `state` (by property name), `new`. |
 | `ProcessStore` | Port to keep waiting processes: `find($process, $correlation)`, `save($snapshot)`, `remove($process, $correlation)`. See [driving process managers](adapter.md#store). |
 
@@ -113,8 +133,8 @@ Each message says what happened and what to change.
 
 | Exception | Extends | Thrown when |
 |---|---|---|
-| `Exception\InvalidProcessDefinition` | `LogicException` | A definition rule (1–6) is broken. |
-| `Exception\ProcessContractViolation` | `LogicException` | A lifecycle, correlation or persistence rule (7–18) is broken, or `assertEnded()` finds the process running. |
+| `Exception\InvalidProcessDefinition` | `LogicException` | A definition rule (1–8) is broken. |
+| `Exception\ProcessContractViolation` | `LogicException` | A lifecycle, correlation or persistence rule (9–20) is broken, or `assertCompleted()` finds the process running. |
 | `Exception\CorrelationConflict` | `RuntimeException` | Abstract: a `ProcessStore` refuses a snapshot whose correlation identifies another stored process. `of($snapshot, $correlation)` picks the subclass. |
 | `Exception\ProcessAlreadyStored` | `CorrelationConflict` | …and the snapshot is new — usually a start event delivered twice. |
 | `Exception\CorrelationTaken` | `CorrelationConflict` | …and the snapshot is of a continued process. |

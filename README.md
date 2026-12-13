@@ -18,7 +18,7 @@ You don't need to know Domain-Driven Design to use it. New to the terms? Start w
 | **Aggregate roots** — `AggregateRoot`, `RecordsEvents` | keep the business rules of one object together and record what happened |
 | **Commands** — `Command`, `CommandBus` | ask for something to be done: `ReserveStock` |
 | **Integration events** — `IntegrationEvent`, `IntegrationEventBus` | tell other systems what happened |
-| **Process managers** — `ProcessManager` | decide what happens next when an event occurs, across several steps and, if needed, across requests |
+| **Process managers** — `#[Process]`, `ProcessInstance` | decide what happens next when an event occurs, across several steps and, if needed, across requests |
 
 Queries and read models are in development.
 
@@ -119,21 +119,21 @@ final readonly class RegisterUser implements Command
 The simplest process manager — *"whenever an order is placed, confirm it to the customer"* — and its test:
 
 ```php
-final class OrderConfirming extends ProcessManager
+#[Process]
+final class OrderConfirming
 {
     #[Start]
-    protected function onOrderPlaced(OrderPlaced $event): void
+    public function onOrderPlaced(OrderPlaced $event): SendOrderConfirmation
     {
-        $this->send(new SendOrderConfirmation($event->orderId));
+        return new SendOrderConfirmation($event->orderId);
     }
 }
 ```
 
 ```php
 $process = new OrderConfirming();
-$process->handle(new OrderPlaced('order-1', 1));
 
-self::assertEquals([new SendOrderConfirmation('order-1')], $process->releaseMessages());
+self::assertEquals(new SendOrderConfirmation('order-1'), $process->onOrderPlaced(new OrderPlaced('order-1', 1)));
 ```
 
 Workflows with several steps, and ones that wait days for an answer, are written the same way:

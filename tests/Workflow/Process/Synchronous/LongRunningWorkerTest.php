@@ -5,7 +5,6 @@ namespace DomainEngine\Library\Tests\Workflow\Process\Synchronous;
 
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\BankTransferReceived;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\ChargePayment;
-use DomainEngine\Library\Tests\Workflow\Process\Fixture\OrderConfirming;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\OrderFulfilling;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\OrderPaying;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\OrderPlaced;
@@ -13,7 +12,6 @@ use DomainEngine\Library\Tests\Workflow\Process\Fixture\PaymentCharged;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\PrepaidOrderFulfilling;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\RequestBankTransfer;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\ReserveStock;
-use DomainEngine\Library\Tests\Workflow\Process\Fixture\SendOrderConfirmation;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\ShipOrder;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\StockReserved;
 use DomainEngine\Library\Tests\Workflow\Process\Store\InMemoryProcessStore;
@@ -162,7 +160,7 @@ final class LongRunningWorkerTest extends TestCase
             $firstRequest->resume();
             self::fail('The first request was expected to lose its process to the second.');
         } catch (ProcessContractViolation $lost) {
-            self::assertStringContainsString('has not ended; last handled: onOrderPlaced(OrderPlaced)', $lost->getMessage());
+            self::assertStringContainsString('has not completed; last handled: onOrderPlaced(OrderPlaced)', $lost->getMessage());
         }
 
         self::assertContainsEquals(
@@ -170,23 +168,6 @@ final class LongRunningWorkerTest extends TestCase
             $worker->dispatched(),
             'the stock reserved for order-1 continued the process of order-2',
         );
-    }
-
-    #[Test]
-    public function aProcessObjectSharedAcrossRequestsIsRefused(): void
-    {
-        $shared = new OrderConfirming();
-        $worker = new InMemoryApplication([OrderConfirming::class => static fn (): OrderConfirming => $shared]);
-        $worker->happened(new OrderPlaced('order-1', 1));
-
-        try {
-            $worker->happened(new OrderPlaced('order-2', 1));
-            self::fail('A process object reused for a second order was expected to be refused.');
-        } catch (ProcessContractViolation $refused) {
-            self::assertStringContainsString('has ended and cannot handle onOrderPlaced(OrderPlaced)', $refused->getMessage());
-        }
-
-        self::assertEquals([new SendOrderConfirmation('order-1')], $worker->dispatched());
     }
 
     /**

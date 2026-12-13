@@ -26,12 +26,14 @@ what happened; the process manager connects each announcement to the next reques
 A process manager behaves like a case worker with a checklist:
 
 - A letter arrives (an event). The worker opens a new case or finds the existing one.
-- They note what they learned (properties) and write requests to other departments (`send()`) or notices to the
-  outside world (`publish()`).
+- They note what they learned (properties) and hand back requests to other departments (a returned command) or
+  notices to the outside world (a returned integration event).
 - The mail goes to the out-tray; someone else posts it (releasing).
-- When the checklist is done, they close the case (`end()`).
+- When the checklist is done, they close the case (a returned `Completion`).
 
-The *class* is the checklist; each *object* is one case — the fulfilment of order 42.
+The *class* is the checklist; each *object* is one case — the fulfilment of order 42. The out-tray and the case's
+status — open, closed, failed — belong to the office, not to the worker: a `ProcessInstance` keeps them around the
+object.
 
 ## Lifecycle of one case
 
@@ -40,23 +42,25 @@ stateDiagram-v2
     [*] --> NotStarted
     NotStarted --> Running: #[Start] handler
     Running --> Running: #[Step] handler
-    Running --> Ended: end(), or after the start handler of a policy
+    Running --> Completed: a Completion, or after the start handler of a policy
     NotStarted --> Failed: a handler throws
     Running --> Failed: a handler throws
-    Ended --> [*]
+    Completed --> [*]
     Failed --> [*]
 ```
 
-A failed object refuses further events: its properties may be half-changed, so continuing would be guesswork. Your
-transaction rolls back as usual.
+A failed instance refuses further events: its object's properties may be half-changed, so continuing would be
+guesswork. Your transaction rolls back as usual.
 
-## Why recording decisions matters
+## Why handlers return their decisions
 
-`send()` and `publish()` only record, the same way an aggregate records domain events instead of dispatching them.
-That gives three things:
+A handler returns what it decides instead of sending it, the same way an aggregate records domain events instead of
+dispatching them. The instance only records what comes back. That gives four things:
 
+- **Signatures that tell the workflow:** `ReserveStock|Completion` says what a handler can do before you read its
+  body, and the library refuses a process that can never complete before it runs.
 - **All-or-nothing handlers:** if a handler throws, none of its decisions leave.
-- **Plain unit tests:** no bus, database or framework — just `handle()` and `releaseMessages()`.
+- **Plain unit tests:** no bus, database or framework — call the handler and compare what it returns.
 - **Safe delivery later:** an application that sends messages through a queue can store them in the same transaction
   as the process.
 
@@ -68,8 +72,8 @@ That gives three things:
 | **The case number** | Every letter carries the order number. | `#[Step(correlate: 'orderId')]` | The event comes from elsewhere or later — a bank, a user, another system. |
 
 A process gets its case number — its correlation — from its start event (`#[Start(correlate: 'orderId')]`) or once
-it learns it (`$this->correlate('transferId', $event->transferId)`). An event without a number, such as a bank
-transfer without an order reference, belongs to no case and is ignored.
+it learns it and keeps it in a property of the same name (`$this->transferId = $event->transferId`). An event without
+a number, such as a bank transfer without an order reference, belongs to no case and is ignored.
 
 ## Waiting across requests
 
@@ -85,8 +89,8 @@ Because properties are stored by name, a new version of the class can meet cases
 
 | The library | Your application |
 |---|---|
-| The `ProcessManager` base class, its rules and its error messages | Delivering events to process managers and dispatching what they release |
-| The attributes `#[Start]`, `#[Step]`, `#[Persistent]` | Creating the objects (dependency injection) |
+| `ProcessInstance`, the rules and their error messages | Delivering events to process instances and dispatching what they release |
+| The attributes `#[Process]`, `#[Start]`, `#[Step]`, `#[Persistent]` and `Completion` | Creating the objects (dependency injection) |
 | The interfaces `CommandBus`, `IntegrationEventBus`, `ProcessStore` | Implementing them: a message bus, a database table |
 
 The application part is written once: [driving process managers](adapter.md).

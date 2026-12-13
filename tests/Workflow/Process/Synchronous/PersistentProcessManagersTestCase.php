@@ -17,7 +17,6 @@ use DomainEngine\Library\Tests\Workflow\Process\Fixture\ShipOrder;
 use DomainEngine\Library\Tests\Workflow\Process\Fixture\StockReserved;
 use DomainEngine\Library\Workflow\Process\Correlation;
 use DomainEngine\Library\Workflow\Process\Exception\ProcessAlreadyStored;
-use DomainEngine\Library\Workflow\Process\ProcessManager;
 use DomainEngine\Library\Workflow\Process\ProcessSnapshot;
 use DomainEngine\Library\Workflow\Process\ProcessStore;
 use PHPUnit\Framework\Attributes\Test;
@@ -41,7 +40,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function aProcessThatHasNotEndedWaitsInTheStore(): void
+    public function aProcessThatHasNotCompletedWaitsInTheStore(): void
     {
         $request = $this->request();
 
@@ -55,7 +54,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function anEventOfALaterRequestContinuesTheStoredProcessUntilItEnds(): void
+    public function anEventOfALaterRequestContinuesTheStoredProcessUntilItCompletes(): void
     {
         $this->request()->happened(new OrderPlaced('order-1', 2));
         $laterRequest = $this->request();
@@ -67,7 +66,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function aProcessThatEndsWithinItsStartIsNeverStored(): void
+    public function aProcessThatCompletesWithinItsStartIsNeverStored(): void
     {
         $request = $this->request()
             ->handles(RequestBankTransfer::class, static fn (RequestBankTransfer $command): array => [new BankTransferReceived($command->orderId)]);
@@ -133,7 +132,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function aStartDeliveredAgainAfterItsProcessEndedStartsANewProcess(): void
+    public function aStartDeliveredAgainAfterItsProcessCompletedStartsANewProcess(): void
     {
         $this->request()->happened(new OrderPlaced('order-1', 2));
         $this->request()->happened(new BankTransferReceived('order-1'));
@@ -146,7 +145,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function aStepDeliveredAgainAfterItsProcessEndedIsIgnored(): void
+    public function aStepDeliveredAgainAfterItsProcessCompletedIsIgnored(): void
     {
         $this->request()->happened(new OrderPlaced('order-1', 2));
         $this->request()->happened(new BankTransferReceived('order-1'));
@@ -209,7 +208,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     #[Test]
-    public function aStoredProcessThatEndsIsNotRestoredAgainByALaterEventOfTheSameRequest(): void
+    public function aStoredProcessThatCompletesIsNotRestoredAgainByALaterEventOfTheSameRequest(): void
     {
         $this->request()->happened(new OrderPlaced('order-1', 2));
         $bank = new class () {
@@ -246,7 +245,7 @@ abstract class PersistentProcessManagersTestCase extends TestCase
     }
 
     /**
-     * @param class-string<ProcessManager> $process
+     * @param class-string $process
      */
     private function stored(string $process, Correlation $correlation): ?ProcessSnapshot
     {

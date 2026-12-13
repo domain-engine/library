@@ -16,8 +16,8 @@ flowchart LR
     H --> A["Aggregate<br/><i>Stock</i>"]
     A -- records --> E["Domain event<br/><i>StockReserved</i>"]
     E --> P["Process manager<br/><i>OrderFulfilling</i>"]
-    P -- sends --> C2["Command<br/><i>ChargePayment</i>"]
-    P -- publishes --> I["Integration event<br/><i>OrderRejected</i>"]
+    P -- decides --> C2["Command<br/><i>ChargePayment</i>"]
+    P -- decides --> I["Integration event<br/><i>OrderRejected</i>"]
 ```
 
 Read it like a conversation in a shop:
@@ -40,8 +40,8 @@ Read it like a conversation in a shop:
 | **Command** | A request to do something, named as an order: `ReserveStock`. Exactly one handler carries it out. | A service call | A console command | `Command` |
 | **Command handler** | Loads the aggregate, calls its method, saves it and passes on its events. | A service method | | `#[CommandHandler]` |
 | **Integration event** | A fact published for *other* systems or teams. | A webhook, a message on a queue | A domain event — those stay inside your application | `IntegrationEvent` |
-| **Process manager** | Hears domain events and decides the next commands; for a workflow with several steps it remembers how far it got. | A listener, a saga, a workflow, a state machine | A worker that does the work — it only decides | `ProcessManager` |
-| **Policy** | The simplest process manager: *"whenever X happens, do Y"*. | An event listener | An authorization policy | A `ProcessManager` without steps |
+| **Process manager** | Hears domain events and decides the next commands; for a workflow with several steps it remembers how far it got. | A listener, a saga, a workflow, a state machine | A worker that does the work — it only decides | `#[Process]` |
+| **Policy** | The simplest process manager: *"whenever X happens, do Y"*. | An event listener | An authorization policy | A `#[Process]` class without steps |
 | **Port** | An interface the building blocks rely on, such as "something that delivers commands". | An interface, a contract | | `CommandBus`, `EventBus`, `IntegrationEventBus`, `ProcessStore` |
 | **Adapter** | Your implementation of a port: a Symfony Messenger bus, a database table. | Infrastructure | Part of this library — adapters live in your application | — |
 

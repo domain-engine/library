@@ -44,8 +44,7 @@ The pages follow the four kinds of documentation of the [Diátaxis](https://diat
 | Reference | [process-managers/reference.md](../docs/process-managers/reference.md) | What exactly does Z do? |
 | Explanation | [process-managers/explanation.md](../docs/process-managers/explanation.md) | How should I think about it? |
 
-Pages for a specific audience: [adapter.md](../docs/process-managers/adapter.md) and
-[migrating-from-core-api.md](../docs/process-managers/migrating-from-core-api.md).
+A page for a specific audience: [adapter.md](../docs/process-managers/adapter.md).
 
 ## Rules
 
@@ -54,7 +53,7 @@ Pages for a specific audience: [adapter.md](../docs/process-managers/adapter.md)
    insight.
 3. **Show, then explain.** Code before tables; the simplest case before variations.
 4. **One running example.** Use the online shop of the test fixtures (`tests/Workflow/Process/Fixture/`), with the
-   same class names. Company-specific domains belong only on the migration page.
+   same class names.
 5. **Tutorial code is tested code.** Every PHP block of the tutorial must be code of the test suite;
    `tests/Documentation/TutorialSnippetsTest.php` fails otherwise. Mark omitted code with a line `// ...`.
 6. **Plain words.** Short sentences, active voice, "you". A term is introduced with its plain meaning.

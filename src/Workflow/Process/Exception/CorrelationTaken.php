@@ -15,9 +15,10 @@ final class CorrelationTaken extends CorrelationConflict
     {
         return new self(sprintf(
             'A process %s cannot be stored correlated with %s: another stored process of that class already is. '
-            . 'Check where the value passed to correlate() comes from.',
+            . 'Check where the value of its property $%s comes from.',
             $process,
             $correlation->describe(),
+            $correlation->property,
         ));
     }
 }
